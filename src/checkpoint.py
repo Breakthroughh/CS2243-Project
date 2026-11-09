@@ -5,8 +5,14 @@ import random
 
 import numpy as np
 import torch
+from omegaconf import OmegaConf
 
 on_save = []
+
+
+def validate_policy(cfg, saved_policy):
+    if saved_policy != OmegaConf.to_container(cfg.policy, resolve=True):
+        raise ValueError("Policy configuration differs or is unavailable; use a new run name.")
 
 
 def save(path, **state):

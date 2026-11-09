@@ -4,6 +4,7 @@ from pathlib import Path
 import math
 
 import torch
+from omegaconf import OmegaConf
 from torch.utils.data import DataLoader
 
 from src import checkpoint
@@ -56,6 +57,11 @@ def train(cfg, policy, train_set, test_set, logger, evaluate):
     start_epoch, step = 0, 0
     if path.exists():
         state = checkpoint.load(path)
+        saved_policy = state.get("policy_config")
+        config_path = path.with_name("config.yaml")
+        if saved_policy is None and config_path.exists():
+            saved_policy = OmegaConf.to_container(OmegaConf.load(config_path).policy, resolve=True)
+        checkpoint.validate_policy(cfg, saved_policy)
         policy.load_state_dict(state["policy"])
         optimizer.load_state_dict(state["optimizer"])
         scheduler.load_state_dict(state["scheduler"])
@@ -98,7 +104,8 @@ def train(cfg, policy, train_set, test_set, logger, evaluate):
         if (epoch + 1) % cfg.train.eval_every == 0:
             logger.log(evaluate(policy), step)
         checkpoint.save(path, policy=policy.state_dict(), optimizer=optimizer.state_dict(), scheduler=scheduler.state_dict(),
-                        epoch=epoch + 1, step=step, rng=checkpoint.rng_state())
+                        epoch=epoch + 1, step=step, rng=checkpoint.rng_state(),
+                        policy_config=OmegaConf.to_container(cfg.policy, resolve=True))
         if done():
             break
     return step
