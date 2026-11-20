@@ -1,0 +1,7 @@
+defaults:
+  - baseline
+  - _self_
+
+epochs: 1000
+max_steps: 75000
+eval_every: 10  # rollout evaluation every 10 epochs
