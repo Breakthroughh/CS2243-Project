@@ -69,11 +69,28 @@ Failed arms: branch, code changes, why it failed. -->
     - Expected: evidence of changes between loops on the same model so the learning looper has signal to go off of
     - Results
 
-- 2026-11-20, 1:27am `l4-untied-deepsup-xsa-dit`: 12 blocks, "untied" version of `l4-deepsup-xsa-looped-dit`
+- 2026-11-20, 1:27am `l4-untied-deepsup-dit`: 12 blocks, "untied" version of `l4-deepsup-xsa-looped-dit`, no xsa.
     - Changes: control for good comparison
     - Expected: similar performance as l4, maybe a bit better
-    - Results: 
+    - Results: 86.6% mean test reward at end
 
 - Todo:
     - See at what point the l4 model stops getting better - the rollout success still increased a little.
     - Need: less num params same training, we get comparable performance. Or, with same num params same training we get better performance. 
+
+
+- 2026-11-20, 5:22pm `l4-deepsup-xsa-75k`: eval more often to see where test score plateus.
+    - Changes: Eval more often
+    - Expected: Same as `l4-deepsup-xsa-looped-dit`
+    - Results: 
+
+- 2026-11-20, 5:22pm `dit-12-blocks-75k`: vanilla 12 blocks no deepsup. eval often. 
+    - Changes: New
+    - Expected: Hopefully we see where the test score plateus and can see if we really save parameters with looping
+    - Results:
+
+- 2026-12-1, 8:13pm `l4-deepsup-xsa-checkpoints`: need the checkpoints.
+    - Changes: save all checkpoints not just the last one 
+
+- todo: adaptive allocation of compute. We have action -> denoising step -> loop
+    - Need to find critical actions, and then for those find the most important denoising steps. 

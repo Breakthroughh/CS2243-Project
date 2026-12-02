@@ -12,6 +12,8 @@ from torch import nn
 class Policy(nn.Module, PyTorchModelHubMixin):
     """Subclass me. __init__ kwargs must be JSON-serializable (saved to the HF config)."""
 
+    supports_batched_rollouts = False  # Stateful policies need per-environment reset support first.
+
     def compute_loss(self, batch):
         """-> {"loss": scalar, **policy metrics}; every key is logged as {split}/{key}."""
         raise NotImplementedError
@@ -30,6 +32,8 @@ class Policy(nn.Module, PyTorchModelHubMixin):
 
 class NoOpPolicy(Policy):
     """Zero pose delta, open gripper."""
+
+    supports_batched_rollouts = True
 
     def __init__(self, action_horizon: int):
         super().__init__()

@@ -60,7 +60,8 @@ def obs_from_sim(raw):
             "image": np.stack([raw["agentview_image"], raw["robot0_eye_in_hand_image"]])}
 
 
-def episode(env, policy, init_state_X, instruction, cfg, max_steps, record):
+def _episode(env, policy, init_state_X, instruction, cfg, max_steps, record):
+    """Episode coroutine: yield an observation, receive (action chunk, inference seconds)."""
     env.reset()
     raw = env.set_init_state(init_state_X)
     policy.reset()
@@ -76,11 +77,8 @@ def episode(env, policy, init_state_X, instruction, cfg, max_steps, record):
         obs = {k: torch.from_numpy(np.stack([h[k] for h in history]))[None].to(policy.device)  # [1, O, ...]
                for k in ("state", "image")} # history / obs updated after each block of actions
                # NOTE: any past obs cache management / context management could be done here re: 2420 project
-        start = time.perf_counter()
-        with torch.no_grad():
-            # predict block of actions with one FP
-            action_PA = policy.predict_action({**obs, "lang": [instruction]})[0, :cfg.eval.n_action_steps].cpu().numpy()
-        infer_s += time.perf_counter() - start
+        action_PA, elapsed = yield {**obs, "lang": [instruction]}
+        infer_s += elapsed
         
         # step through each block
         for action_A in action_PA:
@@ -96,23 +94,68 @@ def episode(env, policy, init_state_X, instruction, cfg, max_steps, record):
                 video_FHWC=np.stack(frames_HWC) if record else None)
 
 
+def _drive_episodes(episodes, policy, cfg):
+    """Batch active episodes; split elapsed inference time so aggregate control_hz measures throughput."""
+    active = [(i, generator, next(generator)) for i, generator in enumerate(episodes)]
+    results = [None] * len(episodes)
+    while active:
+        obs = {k: torch.cat([item[2][k] for item in active]) for k in ("state", "image")}
+        obs["lang"] = [item[2]["lang"][0] for item in active]
+        start = time.perf_counter()
+        with torch.no_grad():
+            actions_BPA = policy.predict_action(obs)[:, :cfg.eval.n_action_steps].cpu().numpy()
+        elapsed = (time.perf_counter() - start) / len(active)
+        remaining = []
+        for (index, generator, _), action_PA in zip(active, actions_BPA):
+            try:
+                remaining.append((index, generator, generator.send((action_PA, elapsed))))
+            except StopIteration as done:
+                results[index] = done.value
+        active = remaining
+    return results
+
+
+def episode(env, policy, init_state_X, instruction, cfg, max_steps, record):
+    return _drive_episodes([_episode(env, policy, init_state_X, instruction, cfg, max_steps, record)], policy, cfg)[0]
+
+
+def _task_episodes(task, envs, states_X, policy, cfg, max_steps, record, batch_size):
+    for start in range(0, len(states_X), batch_size):
+        # Reuse the simulator pool across chunks; every episode gets a fresh history and reset.
+        episodes = [_episode(env, policy, state_X, task["instruction"], cfg, max_steps,
+                             record=record and start == 0 and i == 0)
+                    for i, (env, state_X) in enumerate(zip(envs, states_X[start:start + batch_size]))]
+        yield from _drive_episodes(episodes, policy, cfg)
+
+
 def evaluate(policy, cfg, root):
     """-> {split}/{suite}/{mean_score,video}, {split}/{mean_score,mean_reward,control_hz}. Gated by cfg.eval.suites."""
     was_training = policy.training
+    batch_size = cfg.eval.get("batch_size", 1)
+    if type(batch_size) is not int or batch_size < 1:
+        raise ValueError("eval.batch_size must be a positive integer")
+    if batch_size > 1 and not policy.supports_batched_rollouts:
+        raise ValueError("This policy does not support batched rollout resets; use eval.batch_size=1")
     policy.eval()
     results = {}  # (split, suite) -> [episode]
-    for suite in (s for s, on in cfg.eval.suites.items() if on):
-        for task in libero_tasks(suite):
-            env = task["make_env"]()
-            init_states = {"train": demo_init_states(Path(root) / suite / f"{task['name']}_demo.hdf5", cfg.eval.n_train),
-                           "test": task["init_states"][:cfg.eval.n_test]}
-            for split, states_X in init_states.items():
-                eps = results.setdefault((split, suite), [])
-                for state_X in states_X:
-                    eps.append(episode(env, policy, state_X, task["instruction"], cfg, cfg.eval.max_steps[suite],
-                                       record=cfg.eval.video and not eps))
-            env.close()
-    policy.train(was_training)
+    try:
+        for suite in (s for s, on in cfg.eval.suites.items() if on):
+            for task in libero_tasks(suite):
+                init_states = {"train": demo_init_states(Path(root) / suite / f"{task['name']}_demo.hdf5", cfg.eval.n_train),
+                               "test": task["init_states"][:cfg.eval.n_test]}
+                envs = []
+                try:
+                    for _ in range(min(batch_size, max(map(len, init_states.values())))):
+                        envs.append(task["make_env"]())
+                    for split, states_X in init_states.items():
+                        eps = results.setdefault((split, suite), [])
+                        eps.extend(_task_episodes(task, envs, states_X, policy, cfg, cfg.eval.max_steps[suite],
+                                                  record=cfg.eval.video and not eps, batch_size=batch_size))
+                finally:
+                    for env in envs:
+                        env.close()
+    finally:
+        policy.train(was_training)
     metrics = {}
     for split in ("train", "test"):
         split_eps = []

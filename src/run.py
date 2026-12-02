@@ -34,7 +34,15 @@ def main(cfg):
     logger = Logger(cfg)
     evaluate_fn = partial(evaluate, cfg=cfg, root=root)
     step = get_method(cfg.train.loop)(cfg, policy, train_set, test_set, logger, evaluate_fn)
-    logger.log(evaluate_fn(policy), step)
+    checkpoint_path = run_dir / "latest.pt"
+    if checkpoint_path.exists():
+        state = checkpoint.load(checkpoint_path)
+        if state.get("last_eval_step") != step:
+            state["eval_pending"] = True
+            checkpoint.save(checkpoint_path, **state)
+            checkpoint.evaluate_saved(checkpoint_path, policy, logger, evaluate_fn)
+    else:
+        logger.log(evaluate_fn(policy), step)
     if cfg.hf.namespace:
         repo = re.sub(r"[^\w.-]", "-", f"{cfg.git.branch}-{cfg.name}")
         policy.push_to_hub(f"{cfg.hf.namespace}/{repo}", private=True, commit_message=f"{cfg.git.commit} {cfg.run_dir}")

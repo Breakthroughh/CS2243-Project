@@ -4,6 +4,7 @@ S state (8 = eef pos 3 + axis-angle 3 + gripper 2), A action (7), K window lengt
 from pathlib import Path
 import json
 import math
+import os
 
 import h5py
 import numpy as np
@@ -34,6 +35,24 @@ class LiberoTask(Dataset):
         with h5py.File(path) as f:
             self.lang = json.loads(f["data"].attrs["problem_info"])["language_instruction"]
             self.index = [(d, t, n) for d in demos for n in [len(f[f"data/{d}/actions"])] for t in range(n)]
+        self._file, self._pid = None, None
+
+    def _handle(self):
+        if self._file is None or self._pid != os.getpid():
+            self.close()
+            self._file, self._pid = h5py.File(self.path, "r"), os.getpid()
+        return self._file
+
+    def close(self):
+        if getattr(self, "_file", None) is not None:
+            self._file.close()
+        self._file, self._pid = None, None
+
+    def __getstate__(self):
+        return {**self.__dict__, "_file": None, "_pid": None}
+
+    def __del__(self):
+        self.close()
 
     def __len__(self):
         return len(self.index)
@@ -42,11 +61,10 @@ class LiberoTask(Dataset):
         d, t, n = self.index[i]
         obs_t_O = np.clip(np.arange(t - self.O + 1, t + 1), 0, None)
         act_t_P = np.clip(np.arange(t, t + self.P), None, n - 1)
-        with h5py.File(self.path) as f:  # opened per item: h5py handles don't survive DataLoader workers
-            g = f[f"data/{d}"]
-            state_OS = np.concatenate([window(g["obs/ee_states"], obs_t_O), window(g["obs/gripper_states"], obs_t_O)], -1) # robot state
-            image_OVHWC = np.stack([window(g["obs/agentview_rgb"], obs_t_O), window(g["obs/eye_in_hand_rgb"], obs_t_O)], 1) # image state from cams
-            action_PA = window(g["actions"], act_t_P) # future action chunk aka the label
+        g = self._handle()[f"data/{d}"]
+        state_OS = np.concatenate([window(g["obs/ee_states"], obs_t_O), window(g["obs/gripper_states"], obs_t_O)], -1)
+        image_OVHWC = np.stack([window(g["obs/agentview_rgb"], obs_t_O), window(g["obs/eye_in_hand_rgb"], obs_t_O)], 1)
+        action_PA = window(g["actions"], act_t_P)
         return dict(state=state_OS.astype(np.float32), image=image_OVHWC, action=action_PA.astype(np.float32), 
                     lang=self.lang)
 

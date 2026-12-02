@@ -55,6 +55,8 @@ class DiTBlock(nn.Module):
 
 
 class DiTPolicy(Policy):
+    supports_batched_rollouts = True
+
     def __init__(self, action_horizon: int, obs_horizon: int, d_model: int = 256, n_layers: int = 6, n_heads: int = 4,
                  n_train_steps: int = 100, n_inference_steps: int = 100, pretrained_vision: bool = True,
                  lang_model: str = "openai/clip-vit-base-patch32"):
@@ -71,6 +73,7 @@ class DiTPolicy(Policy):
         self.state_proj = nn.Linear(8, d)
         self.tokenizer = CLIPTokenizer.from_pretrained(lang_model)
         self.lang = CLIPTextModel.from_pretrained(lang_model).requires_grad_(False)  # frozen
+        self._text_cache = {}  # Frozen pooled features only; lang_proj still receives gradients.
         self.lang_proj = nn.Linear(self.lang.config.hidden_size, d)
         self.view_emb_VD = nn.Parameter(torch.zeros(2, d))
         self.obs_emb_OD = nn.Parameter(torch.zeros(obs_horizon, d))
@@ -98,11 +101,34 @@ class DiTPolicy(Policy):
         feat_BOVE = rearrange(self.vision(x_NCHW), "(b o v) e -> b o v e", b=B, o=O, v=V)
         image_BOVD = self.image_proj(feat_BOVE) + self.view_emb_VD + self.obs_emb_OD[:, None]
         state_BOD = self.state_proj(obs["state"]) + self.obs_emb_OD
-        with torch.no_grad():
-            tokens = self.tokenizer(obs["lang"], padding=True, truncation=True, return_tensors="pt").to(self.device)
-            lang_BE = self.lang(**tokens).pooler_output
+        lang_BE = self._language_features(obs["lang"])
         lang_B1D = self.lang_proj(lang_BE)[:, None]
         return torch.cat([rearrange(image_BOVD, "b o v d -> b (o v) d"), state_BOD, lang_B1D], 1)
+
+    def _language_features(self, texts):
+        """Frozen CLIP outputs [B,E], cached by instruction and encoder mode."""
+        stochastic = self.lang.training and (
+            getattr(self.lang.config, "attention_dropout", 0) > 0
+            or any(isinstance(m, nn.Dropout) and m.p > 0 for m in self.lang.modules()))
+        with torch.no_grad():
+            if stochastic:
+                tokens = self.tokenizer(texts, padding=True, truncation=True, return_tensors="pt").to(self.device)
+                return self.lang(**tokens).pooler_output
+            missing = list(dict.fromkeys(t for t in texts if (self.lang.training, t) not in self._text_cache))
+            if missing:
+                tokens = self.tokenizer(missing, padding=True, truncation=True, return_tensors="pt").to(self.device)
+                features_BE = self.lang(**tokens).pooler_output
+                for text, feature_E in zip(missing, features_BE):
+                    self._text_cache[self.lang.training, text] = feature_E.detach().clone()
+            return torch.stack([self._text_cache[self.lang.training, text] for text in texts])
+
+    def _apply(self, fn):
+        self._text_cache.clear()  # Device/dtype conversions must invalidate unregistered cached tensors.
+        return super()._apply(fn)
+
+    def _load_from_state_dict(self, *args, **kwargs):
+        self._text_cache.clear()
+        return super()._load_from_state_dict(*args, **kwargs)
 
     def denoise(self, x_BPA, k_B, ctx_BLD):
         """Noisy actions at step k -> predicted noise [B, P, A]."""
