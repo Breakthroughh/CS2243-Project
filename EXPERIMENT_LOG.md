@@ -77,3 +77,9 @@ Failed arms: branch, code changes, why it failed. -->
 - Todo:
     - See at what point the l4 model stops getting better - the rollout success still increased a little.
     - Need: less num params same training, we get comparable performance. Or, with same num params same training we get better performance. 
+
+- 2026-12-1, 11:17pm `l4-gated-deepsup-xsa-looped-dit`: figuring out adaptive compute
+    - Changes: add gate that reads hidden state after blocks + diffusion embedding and outputs softmax
+    - Expected: Signal of importance based on gate weights
+    - 
+

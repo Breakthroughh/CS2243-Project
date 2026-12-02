@@ -1,0 +1,7 @@
+defaults:
+  - dit_looped_deepsup_xsa
+  - _self_
+
+_target_: src.policies.dit_looped_gated.GatedLoopedDiTPolicy
+n_loops: 4  # match l4-deepsup-xsa-looped-dit
+ponder_cost: 0.0  # weight on the gate's expected loop count; 0 = gate trained by the denoising loss alone
