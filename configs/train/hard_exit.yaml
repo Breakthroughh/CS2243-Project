@@ -7,3 +7,4 @@ checkpoint: ???  # absolute Volume path to original l4 deep-supervised XSA lates
 epochs: 10
 max_steps: 2000
 eval_every: 10
+gate_diagnostics: true  # per-example oracle errors and per-rollout gate traces on the Volume

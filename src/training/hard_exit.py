@@ -4,6 +4,7 @@ from pathlib import Path
 from omegaconf import OmegaConf
 
 from src import checkpoint
+from src.gate_diagnostics import DiagnosticLogger, GateDiagnostics
 from src.training.baseline import train as baseline_train
 
 
@@ -40,9 +41,19 @@ def load_initial(policy, path, require_controller=False):
 def train(cfg, policy, train_set, test_set, logger, evaluate):
     if not (Path(cfg.run_dir) / "latest.pt").exists():
         load_initial(policy, cfg.train.checkpoint)
-    return baseline_train(cfg, policy, train_set, test_set, logger, evaluate)
+    if cfg.train.get("gate_diagnostics", True):
+        policy.gate_diagnostics = GateDiagnostics(cfg.run_dir)
+        logger = DiagnosticLogger(logger, policy.gate_diagnostics)
+    step = baseline_train(cfg, policy, train_set, test_set, logger, evaluate)
+    if policy.gate_diagnostics is not None:
+        policy.gate_diagnostics.optimizer_step = step
+    return step
 
 
 def eval_only(cfg, policy, train_set, test_set, logger, evaluate):
     """src.run performs final evaluation; allow fixed-depth controls from the original XSA checkpoint."""
-    return load_initial(policy, cfg.train.checkpoint, require_controller=not policy.forced_loops)
+    step = load_initial(policy, cfg.train.checkpoint, require_controller=not policy.forced_loops)
+    if cfg.train.get("gate_diagnostics", True):
+        policy.gate_diagnostics = GateDiagnostics(cfg.run_dir)
+        policy.gate_diagnostics.optimizer_step = step
+    return step

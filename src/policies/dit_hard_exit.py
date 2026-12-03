@@ -40,6 +40,8 @@ class HardExitDiTPolicy(LoopedDiTXSAPolicy):
         nn.init.zeros_(self.halt[-1].weight)
         nn.init.constant_(self.halt[-1].bias, -2.0)  # initially prefer continuing
         self.register_buffer("_exit_counts_KR", torch.zeros(n_train_steps, n_loops, dtype=torch.long), persistent=False)
+        self.gate_diagnostics = None
+        self._gate_trace = None
         self.train()
 
     def train(self, mode=True):
@@ -75,6 +77,9 @@ class HardExitDiTPolicy(LoopedDiTXSAPolicy):
         active_B = torch.arange(x_BPA.shape[0], device=x_BPA.device)
         eps_BPA = torch.empty_like(x_BPA)
         max_depth = self.forced_loops or self.n_loops
+        if self._gate_trace is not None:
+            depth_B = torch.empty_like(k_B)
+            probability_BR = x_BPA.new_full((x_BPA.shape[0], self.n_loops - 1), float("nan"))
         for depth in range(1, max_depth + 1):
             for block in self._refinement_stage(depth - 1):
                 h_BPD = block(h_BPD, ctx_BLD, k_BD)
@@ -83,9 +88,14 @@ class HardExitDiTPolicy(LoopedDiTXSAPolicy):
             elif self.forced_loops:
                 continue  # fixed-depth control has no gate overhead
             else:
-                stop_B = self.halt_logits(h_BPD, k_BD, depth).sigmoid() >= self.exit_threshold
+                probability_B = self.halt_logits(h_BPD, k_BD, depth).sigmoid()
+                stop_B = probability_B >= self.exit_threshold
+                if self._gate_trace is not None:
+                    probability_BR[active_B, depth - 1] = probability_B
             exited_B = active_B[stop_B]
             if exited_B.numel():
+                if self._gate_trace is not None:
+                    depth_B[exited_B] = depth
                 eps_BPA[exited_B] = self._decode(h_BPD[stop_B], k_BD[stop_B], ctx_BLD[stop_B])
                 self._exit_counts_KR.index_put_((k_B[exited_B], torch.full_like(exited_B, depth - 1)),
                                                 torch.ones_like(exited_B), accumulate=True)
@@ -93,7 +103,19 @@ class HardExitDiTPolicy(LoopedDiTXSAPolicy):
             if not active_B.numel():
                 break
             h_BPD, k_BD, ctx_BLD = h_BPD[~stop_B], k_BD[~stop_B], ctx_BLD[~stop_B]
+        if self._gate_trace is not None:
+            self._gate_trace.append((k_B.detach().clone(), depth_B.detach(), probability_BR.detach()))
         return eps_BPA
+
+    def begin_gate_trace(self):
+        """Start one action-chunk trace; no device transfers occur inside the timed sampler."""
+        self._gate_trace = []
+
+    def pop_gate_trace(self):
+        """Return numpy arrays [denoising calls,B,...] outside the inference timer, then release the trace."""
+        trace, self._gate_trace = self._gate_trace, None
+        return {key: torch.stack([row[i] for row in trace]).cpu().numpy()
+                for i, key in enumerate(("denoising_step", "loop_count", "stop_probability"))}
 
     def compute_loss(self, batch):
         """Train only the gate on full-depth oracle labels; no rollout exits are used for these labels."""
@@ -123,8 +145,22 @@ class HardExitDiTPolicy(LoopedDiTXSAPolicy):
         # Average each example's reached decisions, then average examples equally.
         loss = ((loss_BR * reached_BR).sum(-1) / reached_BR.sum(-1)).mean()
         correct_BR = (logits_BR.sigmoid() >= self.exit_threshold) == stop_BR
+        probability_BR = logits_BR.detach().sigmoid()
+        predicted_B = torch.where(probability_BR >= self.exit_threshold, depth_1R, self.n_loops).amin(-1)
+        noise_optimal_B = error_BR.argmin(-1) + 1
+        if self.gate_diagnostics is not None:
+            self.gate_diagnostics.record_batch("train" if self.training else "test",
+                {"denoising_step": k_B, "noise_mse": error_BR, "block_cost": cost_R,
+                 "oracle_cost": self.oracle_cost, "exit_threshold": self.exit_threshold,
+                 "oracle_depth": target_B, "noise_optimal_depth": noise_optimal_B,
+                 "predicted_depth": predicted_B, "stop_probability": probability_BR})
         return {"loss": loss, "oracle_loops": target_B.float().mean(),
-                "gate_accuracy": correct_BR[reached_BR].float().mean().detach()}
+                "gate_accuracy": correct_BR[reached_BR].float().mean().detach(),
+                "predicted_loops": predicted_B.float().mean(),
+                **{f"noise_mse_loop_{r}": error_BR[:, r - 1].mean() for r in range(1, self.n_loops + 1)},
+                **{f"oracle_fraction_{r}": (target_B == r).float().mean() for r in range(1, self.n_loops + 1)},
+                **{f"noise_optimal_fraction_{r}": (noise_optimal_B == r).float().mean() for r in range(1, self.n_loops + 1)},
+                **{f"predicted_fraction_{r}": (predicted_B == r).float().mean() for r in range(1, self.n_loops + 1)}}
 
     def inference_metrics(self, reset=False):
         """Actual executed depths, collected by rollout evaluation; CPU transfer happens only here."""

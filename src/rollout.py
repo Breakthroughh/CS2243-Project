@@ -75,17 +75,24 @@ def episode(env, policy, init_state_X, instruction, cfg, max_steps, record):
     history = deque([obs_from_sim(raw)] * cfg.data.obs_horizon, maxlen=cfg.data.obs_horizon) # 1. autodrop after O; 2. double ended queue for pop/push at both ends
     rewards, frames_HWC, infer_s, done = [], [], 0.0, False
     infer_calls = 0
+    gate_trace = []
+    trace_gate = getattr(policy, "gate_diagnostics", None) is not None
     
     while not done and len(rewards) < max_steps:
         obs = {k: torch.from_numpy(np.stack([h[k] for h in history]))[None].to(policy.device)  # [1, O, ...]
                for k in ("state", "image")} # history / obs updated after each block of actions
                # NOTE: any past obs cache management / context management could be done here re: 2420 project
+        if trace_gate:
+            policy.begin_gate_trace()
+        action_start = len(rewards)
         start = time.perf_counter()
         with torch.no_grad():
             # predict block of actions with one FP
             action_PA = policy.predict_action({**obs, "lang": [instruction]})[0, :cfg.eval.n_action_steps].cpu().numpy()
         infer_s += time.perf_counter() - start
         infer_calls += 1
+        if trace_gate:
+            chunk_trace = policy.pop_gate_trace()
         
         # step through each block
         for action_A in action_PA:
@@ -96,9 +103,12 @@ def episode(env, policy, init_state_X, instruction, cfg, max_steps, record):
                 frames_HWC.append(raw["agentview_image"][::-1])  # display-only flip
             if done or len(rewards) == max_steps:
                 break
+        if trace_gate:
+            gate_trace.append(dict(action_start=action_start, action_end=len(rewards), **chunk_trace))
 
     return dict(score=max(rewards), reward=sum(rewards), steps=len(rewards), infer_s=infer_s, infer_calls=infer_calls,
                 compute=compute_metrics(reset=True) if compute_metrics is not None else {},
+                gate_trace=gate_trace,
                 video_FHWC=np.stack(frames_HWC) if record else None)
 
 
@@ -120,6 +130,9 @@ def evaluate(policy, cfg, root):
     """-> {split}/{suite}/{mean_score,video}, {split}/{mean_score,mean_reward,control_hz}. Gated by cfg.eval.suites."""
     was_training = policy.training
     policy.eval()
+    diagnostics = getattr(policy, "gate_diagnostics", None)
+    if diagnostics is not None:
+        diagnostics.begin_evaluation(len(policy.alpha_bar_K), policy.n_loops)
     results = {}  # (split, suite) -> [episode]
     for suite in (s for s, on in cfg.eval.suites.items() if on):
         for task in libero_tasks(suite):
@@ -128,10 +141,15 @@ def evaluate(policy, cfg, root):
                            "test": task["init_states"][:cfg.eval.n_test]}
             for split, states_X in init_states.items():
                 eps = results.setdefault((split, suite), [])
-                for state_X in states_X:
-                    eps.append(episode(env, policy, state_X, task["instruction"], cfg, cfg.eval.max_steps[suite],
-                                       record=cfg.eval.video and not eps))
+                for episode_index, state_X in enumerate(states_X):
+                    result = episode(env, policy, state_X, task["instruction"], cfg, cfg.eval.max_steps[suite],
+                                     record=cfg.eval.video and not eps)
+                    if diagnostics is not None:
+                        diagnostics.record_episode(suite, task["name"], split, episode_index, result)
+                    eps.append(result)
             env.close()
+    if diagnostics is not None:
+        diagnostics.finish_evaluation()
     policy.train(was_training)
     metrics = {}
     for split in ("train", "test"):

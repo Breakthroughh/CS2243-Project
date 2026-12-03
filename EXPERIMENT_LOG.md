@@ -43,4 +43,7 @@ OVERALL: seems like it would be best both cost-wise and baseline-wise to compare
     - Changes: Train a prediction head "gate" attached to a frozen model checkpoint (here using `l4-deepsup-xsa-checkpoints` 34,960 steps checkpoint). The gate is trained by actually doing all depths of looping computation, and then finding the number of loops r^* that minimizes (error in predicted noise) + lambda*(loops used), where lambda is a hyperparameter. Want gate to continue before r^* and end at r^* . Supervise by labelling the output before r^* as 0, and output at r^* as 1. Ignore the outputs after r^* . At inference time gate will stop the model when it outputs >=0.5. 
     - Hyperparams: Lambda = 0 in this experiment.
     - Expected: we will have stopping at loops before 4.
-    - Results:
+    - Results: achieved 89.2% LIBERO Spatial success using 2.98 refinement loops on average. Loop 1: 34.1% of denoising calls. Loop 4: 65.9%. Loops 2 and 3 zero exits.
+
+-2026-12-3, 17:21 EST `noise_error-compute-tradeoff-lambda0-diagnostic`: Above, but with more logging to investigate why only loop 1 and 4 were used. (What were the actual labels of the true optimal loop number)
+    

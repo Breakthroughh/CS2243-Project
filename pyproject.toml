@@ -12,7 +12,10 @@ dependencies = ["modal", "torch", "torchvision", "numpy", "h5py", "hydra-core", 
                 "safetensors", "einops", "imageio[ffmpeg]", "pyyaml", "transformers<5"]
 
 [dependency-groups]
-dev = ["pytest"]
+dev = [
+    "matplotlib==3.8.4",
+    "pytest",
+]
 
 [tool.setuptools.packages.find]
 where = ["."]
