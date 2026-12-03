@@ -46,4 +46,7 @@ OVERALL: seems like it would be best both cost-wise and baseline-wise to compare
     - Results: achieved 89.2% LIBERO Spatial success using 2.98 refinement loops on average. Loop 1: 34.1% of denoising calls. Loop 4: 65.9%. Loops 2 and 3 zero exits.
 
 -2026-12-3, 17:21 EST `noise_error-compute-tradeoff-lambda0-diagnostic`: Above, but with more logging to investigate why only loop 1 and 4 were used. (What were the actual labels of the true optimal loop number)
-    
+
+-2026-12-3, 17:25 EST `noise_error-compute-tradeoff-lambda0.001-diagnostic`: Change lambda
+
+-2026-12-3, 17:26 EST `noise_error-compute-tradeoff-lambda0.01-diagnostic`: Change lambda
