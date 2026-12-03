@@ -1,0 +1,9 @@
+defaults:
+  - baseline
+  - _self_
+
+loop: src.training.hard_exit.train
+checkpoint: ???  # absolute Volume path to original l4 deep-supervised XSA latest.pt
+epochs: 10
+max_steps: 2000
+eval_every: 10

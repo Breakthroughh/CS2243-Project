@@ -36,3 +36,11 @@ Failed arms: branch, code changes, why it failed. -->
     - Results: <32% test success on LIBERO-Spatial benchmark; does NOT use the USE encoder and pretraining, only has ImageNet encoding 
 
 OVERALL: seems like it would be best both cost-wise and baseline-wise to compare against the Octo-small model
+
+
+- 2026-12-2, 22:28 EST `noise_error-compute-tradeoff-lambda0`: Goal is to save compute. So first we save compute by looping more on denoising steps that need more of it. Number of denoising steps stays same. Loop 4 exits always.
+
+    - Changes: Train a prediction head "gate" attached to a frozen model checkpoint (here using `l4-deepsup-xsa-checkpoints` 34,960 steps checkpoint). The gate is trained by actually doing all depths of looping computation, and then finding the number of loops r^* that minimizes (error in predicted noise) + lambda*(loops used), where lambda is a hyperparameter. Want gate to continue before r^* and end at r^* . Supervise by labelling the output before r^* as 0, and output at r^* as 1. Ignore the outputs after r^* . At inference time gate will stop the model when it outputs >=0.5. 
+    - Hyperparams: Lambda = 0 in this experiment.
+    - Expected: we will have stopping at loops before 4.
+    - Results:

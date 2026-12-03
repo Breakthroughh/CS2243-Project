@@ -64,6 +64,9 @@ def episode(env, policy, init_state_X, instruction, cfg, max_steps, record):
     env.reset()
     raw = env.set_init_state(init_state_X)
     policy.reset()
+    compute_metrics = getattr(policy, "inference_metrics", None)
+    if compute_metrics is not None:
+        compute_metrics(reset=True)
     
     for _ in range(cfg.eval.settle_steps): # let the environment settle after init to prevent wobbles, weird physics gaps
         raw, *_ = env.step(NOOP_A) # TODO: update from noop
@@ -71,6 +74,7 @@ def episode(env, policy, init_state_X, instruction, cfg, max_steps, record):
     # setup bookkeeping, 
     history = deque([obs_from_sim(raw)] * cfg.data.obs_horizon, maxlen=cfg.data.obs_horizon) # 1. autodrop after O; 2. double ended queue for pop/push at both ends
     rewards, frames_HWC, infer_s, done = [], [], 0.0, False
+    infer_calls = 0
     
     while not done and len(rewards) < max_steps:
         obs = {k: torch.from_numpy(np.stack([h[k] for h in history]))[None].to(policy.device)  # [1, O, ...]
@@ -81,6 +85,7 @@ def episode(env, policy, init_state_X, instruction, cfg, max_steps, record):
             # predict block of actions with one FP
             action_PA = policy.predict_action({**obs, "lang": [instruction]})[0, :cfg.eval.n_action_steps].cpu().numpy()
         infer_s += time.perf_counter() - start
+        infer_calls += 1
         
         # step through each block
         for action_A in action_PA:
@@ -92,8 +97,23 @@ def episode(env, policy, init_state_X, instruction, cfg, max_steps, record):
             if done or len(rewards) == max_steps:
                 break
 
-    return dict(score=max(rewards), reward=sum(rewards), steps=len(rewards), infer_s=infer_s,
+    return dict(score=max(rewards), reward=sum(rewards), steps=len(rewards), infer_s=infer_s, infer_calls=infer_calls,
+                compute=compute_metrics(reset=True) if compute_metrics is not None else {},
                 video_FHWC=np.stack(frames_HWC) if record else None)
+
+
+def compute_summary(episodes):
+    """Weight executed-depth statistics by denoiser examples, including within noise quartiles."""
+    records = [e["compute"] for e in episodes if e.get("compute")]
+    metrics = {}
+    for key in set().union(*(r.keys() for r in records)):
+        if key.endswith("denoise_examples"):
+            metrics[key] = sum(r.get(key, 0) for r in records)
+        else:
+            count_key = key.rsplit("/", 1)[0] + "/denoise_examples" if "/" in key else "denoise_examples"
+            total = sum(r.get(count_key, 0) for r in records)
+            metrics[key] = sum(r.get(key, 0) * r.get(count_key, 0) for r in records) / total
+    return metrics
 
 
 def evaluate(policy, cfg, root):
@@ -127,4 +147,6 @@ def evaluate(policy, cfg, root):
             metrics[f"{split}/mean_score"] = float(np.mean([e["score"] for e in split_eps]))
             metrics[f"{split}/mean_reward"] = float(np.mean([e["reward"] for e in split_eps]))
             metrics[f"{split}/control_hz"] = sum(e["steps"] for e in split_eps) / sum(e["infer_s"] for e in split_eps)
+            metrics[f"{split}/policy_inference_ms"] = 1000 * sum(e["infer_s"] for e in split_eps) / sum(e["infer_calls"] for e in split_eps)
+            metrics.update({f"{split}/{k}": v for k, v in compute_summary(split_eps).items()})
     return metrics

@@ -1,0 +1,6 @@
+defaults:
+  - hard_exit
+  - _self_
+
+loop: src.training.hard_exit.eval_only
+epochs: 0

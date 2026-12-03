@@ -1,0 +1,9 @@
+defaults:
+  - dit_looped_deepsup_xsa
+  - _self_
+
+_target_: src.policies.dit_hard_exit.HardExitDiTPolicy
+n_loops: 4
+oracle_cost: 0.001  # noise MSE charged per transformer block; tune on held-out demos
+exit_threshold: 0.5
+forced_loops: 0  # 0 = learned hard exit; 1..4 = fixed-depth evaluation controls
