@@ -94,3 +94,5 @@ Failed arms: branch, code changes, why it failed. -->
 
 - todo: adaptive allocation of compute. We have action -> denoising step -> loop
     - Need to find critical actions, and then for those find the most important denoising steps. 
+
+- 2026-12-3, 5:10pm `l2-deepsup-xsa-checkpoints`: need the checkpoints. Also the lambda0 experiment to save compute shows an avg of 2.3 loops used so I need to show it is better.
