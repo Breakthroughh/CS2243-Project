@@ -118,3 +118,7 @@ EXPERIMENT_LOG.md     human-written only
 - Check on the first smoke run: HDF5 `ee_states[3:]` matches `quat2axisangle(robot0_eef_quat)`, and
   `problem_info.language_instruction` is a str.
 - `compute/app.py` is re-imported inside the container, so its env vars are passed through the image's `.env`.
+
+## Project Modal names
+- `CS2243_PROJECT_ENV=Robot-Denoising-Efficiency`
+- `CS2243_VOLUME_NAME=robot-denoising-efficiency-data`
