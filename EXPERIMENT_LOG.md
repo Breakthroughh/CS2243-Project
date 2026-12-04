@@ -47,6 +47,8 @@ OVERALL: seems like it would be best both cost-wise and baseline-wise to compare
 
 -2026-12-3, 17:21 EST `noise_error-compute-tradeoff-lambda0-diagnostic`: Above, but with more logging to investigate why only loop 1 and 4 were used. (What were the actual labels of the true optimal loop number)
 
--2026-12-3, 17:25 EST `noise_error-compute-tradeoff-lambda0.001-diagnostic`: Change lambda
+-2026-12-3, 17:25 EST `noise_error-compute-tradeoff-lambda0.001-diagnostic`: Change lambda NOTE: accidentally ran with lambda=0...
 
--2026-12-3, 17:26 EST `noise_error-compute-tradeoff-lambda0.01-diagnostic`: Change lambda
+-2026-12-3, 17:26 EST `noise_error-compute-tradeoff-lambda0.01-diagnostic`: Change lambda NOTE: accidentally ran with lambda=0...
+
+-2026-12-3, 23:04 EST `noise-error-lambda-cost-v2`: For real with right lambdas.
