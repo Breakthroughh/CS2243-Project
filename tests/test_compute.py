@@ -93,3 +93,22 @@ def test_sweep_expands_and_separates(app):
     cfgs = launched(app)
     assert [c["train"]["lr"] for c in cfgs] == [0.001, 0.0001]
     assert len({c["run_dir"] for c in cfgs}) == 2 and all(c["name"].startswith("base") for c in cfgs)
+
+
+def test_run_commits_every_checkpoint_and_reloads_on_retry(load, monkeypatch, tmp_path):
+    from src import checkpoint
+    app = load()
+    monkeypatch.setattr(checkpoint, "on_save", [])
+    def run_main(cfg):
+        checkpoint.save(Path(cfg.run_dir) / "latest.pt", step=1)
+        app.volume.commit.assert_called()
+    monkeypatch.setattr("src.run.main", run_main)
+    cfg = {"run_dir": str(tmp_path / "run")}
+    app.run(cfg)
+    app.run(cfg)
+    assert len(checkpoint.on_save) == 1
+    assert app.volume.commit.call_count == 4
+    assert app.volume.reload.call_count == 2
+    kwargs = load.modal.App.return_value.function.call_args_list[-1].kwargs
+    assert kwargs["retries"] >= 1
+    assert kwargs["timeout"] == 86400

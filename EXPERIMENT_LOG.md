@@ -77,3 +77,5 @@ Failed arms: branch, code changes, why it failed. -->
 - Todo:
     - See at what point the l4 model stops getting better - the rollout success still increased a little.
     - Need: less num params same training, we get comparable performance. Or, with same num params same training we get better performance. 
+
+-2026-12-1, 7:45pm `dit-12block-deepsup-eval10`: stoppage-robust 12 block deesup experiment rerun, with more evals (last one only had 3 evals)

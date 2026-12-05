@@ -56,12 +56,16 @@ def tasks(suite: str):
 
 @app.function(image=image, gpu="L4", cpu=4, memory=16384, volumes={"/results": volume},
               secrets=[modal.Secret.from_name("wandb"), modal.Secret.from_name("huggingface")],
-              timeout=57600, max_containers=4)  # 16 h: 50k DiT steps (~7 h) + evals (~38 s/episode); dit-pilot
+              timeout=86400, max_containers=4, retries=2)  # 24 h per attempt; retries resume committed progress
 def run(cfg: dict):
     check_environment()
     from importlib.metadata import distributions
     from omegaconf import OmegaConf
     from src.run import main as run_main
+    from src import checkpoint
+    volume.reload()  # a retry may reuse a container with an older Volume view
+    if volume.commit not in checkpoint.on_save:
+        checkpoint.on_save.append(volume.commit)
     run_dir = Path(cfg["run_dir"])
     run_dir.mkdir(parents=True, exist_ok=True)
     pins = {}

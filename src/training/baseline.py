@@ -31,7 +31,7 @@ def train(cfg, policy, train_set, test_set, logger, evaluate):
     """-> final global step. Resumes from run_dir/latest.pt if present."""
     path = Path(cfg.run_dir) / "latest.pt"
     optimizer = make_optimizer(cfg, policy)
-    start_epoch, step = 0, 0
+    start_epoch, step, last_eval_step = 0, 0, None
     if path.exists():
         state = checkpoint.load(path)
         saved_policy = state.get("policy_config")
@@ -42,14 +42,23 @@ def train(cfg, policy, train_set, test_set, logger, evaluate):
         policy.load_state_dict(state["policy"])
         optimizer.load_state_dict(state["optimizer"])
         start_epoch, step = state["epoch"], state["step"]
+        last_eval_step = state.get("last_eval_step")
+        if "rng" in state:
+            checkpoint.set_rng_state(state["rng"])
+        if state.get("eval_pending", False):
+            checkpoint.evaluate_saved(path, policy, logger, evaluate)
+            last_eval_step = step
 
     if cfg.train.max_steps is not None and step >= cfg.train.max_steps:
         return step
 
-    loader = DataLoader(train_set, cfg.train.batch_size, shuffle=True, drop_last=True, num_workers=cfg.train.num_workers)
+    order = torch.Generator()
+    loader = DataLoader(train_set, cfg.train.batch_size, shuffle=True, drop_last=True,
+                        num_workers=cfg.train.num_workers, generator=order)
     test_loader = DataLoader(test_set, cfg.train.batch_size, num_workers=cfg.train.num_workers)
 
     for epoch in range(start_epoch, cfg.train.epochs):
+        order.manual_seed(cfg.seed + epoch)  # replay only the uncommitted epoch after a stop
         policy.train()
         for batch in loader:
             out = update(cfg, policy, optimizer, to_device(batch, cfg.device))
@@ -63,10 +72,13 @@ def train(cfg, policy, train_set, test_set, logger, evaluate):
         with torch.no_grad():
             outs = [policy.compute_loss(to_device(b, cfg.device)) for b in test_loader]
         logger.log({f"test/{k}": torch.stack([o[k] for o in outs]).mean().item() for k in outs[0]}, step)
-        if (epoch + 1) % cfg.train.eval_every == 0:
-            logger.log(evaluate(policy), step)
+        eval_pending = (epoch + 1) % cfg.train.eval_every == 0
         checkpoint.save(path, policy=policy.state_dict(), optimizer=optimizer.state_dict(), epoch=epoch + 1, step=step,
+                        rng=checkpoint.rng_state(), eval_pending=eval_pending, last_eval_step=last_eval_step,
                         policy_config=OmegaConf.to_container(cfg.policy, resolve=True))
+        if eval_pending:
+            checkpoint.evaluate_saved(path, policy, logger, evaluate)
+            last_eval_step = step
         if cfg.train.max_steps is not None and step >= cfg.train.max_steps:
             break
     return step
