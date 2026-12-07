@@ -1,0 +1,7 @@
+defaults:
+  - baseline
+  - _self_
+
+loop: src.training.loop_schedule.eval_only
+checkpoint: ???  # absolute Volume path to a deep-supervised XSA latest.pt with the same n_loops
+epochs: 0
