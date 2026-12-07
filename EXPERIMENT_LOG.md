@@ -52,3 +52,5 @@ OVERALL: seems like it would be best both cost-wise and baseline-wise to compare
 -2026-12-3, 17:26 EST `noise_error-compute-tradeoff-lambda0.01-diagnostic`: Change lambda NOTE: accidentally ran with lambda=0...
 
 -2026-12-3, 23:04 EST `noise-error-lambda-cost-v2`: For real with right lambdas.
+
+-2026-12-5, 14:00 EST `noise-error-lambda-cost-sweep3`: Lambda 1e-4, Lambda 1e-5, Lambda 1e-6
