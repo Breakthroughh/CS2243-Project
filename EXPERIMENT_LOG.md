@@ -52,3 +52,8 @@ OVERALL: seems like it would be best both cost-wise and baseline-wise to compare
 -2026-12-3, 17:26 EST `noise_error-compute-tradeoff-lambda0.01-diagnostic`: Change lambda NOTE: accidentally ran with lambda=0...
 
 -2026-12-3, 23:04 EST `noise-error-lambda-cost-v2`: For real with right lambdas.
+
+- 2026-12-06, 22:43 EST `loop-schedule`: take an already trained model and do a new looping schedule. 
+    - Changes: In the first 90 denoising steps do 1 loop. In the last 90 denoising steps do the full 4 loops. 
+    - Expected: Similar performance to the schedule that does 4 loops for all 100 denoising step, but with less compute
+    - Results: 
