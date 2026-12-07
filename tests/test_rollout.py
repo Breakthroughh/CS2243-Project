@@ -43,3 +43,13 @@ def test_evaluate_metrics(cfg, libero_root, fake_tasks):
     assert len(env_b.init_states_X) == cfg.eval.n_train + cfg.eval.n_test and env_b.closed
     assert env_b.init_states_X[0][0] == 0  # train split starts from demo_0 states[0]
     assert env_b.steps == 3 * (cfg.eval.settle_steps + cfg.eval.max_steps.libero_spatial)
+
+def test_evaluate_returns_per_episode_scores(cfg, libero_root, fake_tasks):
+    # E episodes, ordered task then init state, so runs on the same init states can be compared episode by episode
+    m = evaluate(NoOpPolicy(action_horizon=4), cfg, libero_root)
+    for split, n in (("train", cfg.eval.n_train), ("test", cfg.eval.n_test)):
+        score_E = m[f"{split}/libero_spatial/episode_scores"]
+        assert isinstance(score_E, np.ndarray) and score_E.shape == (len(fake_tasks) * n,)
+        assert score_E.mean() == m[f"{split}/libero_spatial/mean_score"]
+        per_task = score_E.reshape(len(fake_tasks), n)
+        assert (per_task == per_task[:, :1]).all() and len(set(per_task[:, 0])) == 2  # fake tasks score 0 or 1

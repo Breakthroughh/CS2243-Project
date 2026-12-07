@@ -44,3 +44,15 @@ def test_steps_are_a_logged_axis(wandb_mock, logger):
     assert "step" not in wandb_mock.log.call_args.kwargs
     axes = {c.args[0]: c.kwargs.get("step_metric") for c in wandb_mock.define_metric.call_args_list}
     assert axes == {"step": None, "train/*": "step", "test/*": "step"}
+
+
+def test_episode_scores_go_to_their_own_file(cfg, wandb_mock, logger):
+    # per-episode arrays [E] are kept out of wandb and metrics.jsonl
+    logger.log({"test/mean_score": 0.5, "test/libero_spatial/episode_scores": np.array([1.0, 0.0])}, step=7)
+    logger.log({"test/libero_spatial/episode_scores": np.array([1.0, 1.0])}, step=9)
+    assert wandb_mock.log.call_args_list[0].args[0] == {"step": 7, "test/mean_score": 0.5}
+    run_dir = Path(cfg.run_dir)
+    assert json.loads((run_dir / "metrics.jsonl").read_text().splitlines()[0]) == {"step": 7, "test/mean_score": 0.5}
+    rows = [json.loads(line) for line in (run_dir / "episodes.jsonl").read_text().splitlines()]
+    assert rows == [{"step": 7, "test/libero_spatial/episode_scores": [1.0, 0.0]},
+                    {"step": 9, "test/libero_spatial/episode_scores": [1.0, 1.0]}]

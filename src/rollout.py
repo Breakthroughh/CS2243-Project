@@ -1,6 +1,6 @@
 """LIBERO rollouts -> train/test metrics. train split = initial states of training demos; test = official init states.
 Dims: O obs horizon, P action horizon, V views (agentview, wrist), H height, W width, C rgb, S state (8), A action (7),
-Q quaternion (4, xyzw), X sim state, F video frames."""
+Q quaternion (4, xyzw), X sim state, F video frames, E episodes."""
 from collections import deque
 from functools import partial
 from pathlib import Path
@@ -129,7 +129,8 @@ def _task_episodes(task, envs, states_X, policy, cfg, max_steps, record, batch_s
 
 
 def evaluate(policy, cfg, root):
-    """-> {split}/{suite}/{mean_score,video}, {split}/{mean_score,mean_reward,control_hz}. Gated by cfg.eval.suites."""
+    """-> {split}/{suite}/{mean_score,episode_scores,video}, {split}/{mean_score,mean_reward,control_hz}.
+    episode_scores [E] is ordered task then init state. Gated by cfg.eval.suites."""
     was_training = policy.training
     batch_size = cfg.eval.get("batch_size", 1)
     if type(batch_size) is not int or batch_size < 1:
@@ -164,6 +165,7 @@ def evaluate(policy, cfg, root):
                 continue
             split_eps += eps
             metrics[f"{split}/{suite}/mean_score"] = float(np.mean([e["score"] for e in eps]))
+            metrics[f"{split}/{suite}/episode_scores"] = np.array([e["score"] for e in eps], np.float32)  # [E]
             if eps[0]["video_FHWC"] is not None:
                 metrics[f"{split}/{suite}/video"] = eps[0]["video_FHWC"]
         if split_eps:

@@ -1,5 +1,5 @@
-"""WandB + run_dir/metrics.jsonl. Keys must start with train/ or test/ (metric table: AGENTS.md).
-Dims: F video frames, H height, W width, C rgb."""
+"""WandB + run_dir/metrics.jsonl (+ run_dir/episodes.jsonl for per-episode arrays). Keys must start with train/ or
+test/ (metric table: AGENTS.md). Dims: F video frames, H height, W width, C rgb, E episodes."""
 from pathlib import Path
 import json
 import re
@@ -25,9 +25,11 @@ class Logger:
         bad = [k for k in metrics if k.split("/")[0] not in ("train", "test")]
         if bad:
             raise ValueError(f"metric keys must start with train/ or test/: {bad}")
-        out = {}
+        out, episodes = {}, {}
         for k, v in metrics.items():
-            if isinstance(v, np.ndarray) and v.ndim == 4:  # video [F, H, W, C] u8
+            if isinstance(v, np.ndarray) and v.ndim == 1:  # per-episode values [E]: file only
+                episodes[k] = v.tolist()
+            elif isinstance(v, np.ndarray) and v.ndim == 4:  # video [F, H, W, C] u8
                 path = self.dir / "videos" / f"{k.replace('/', '_')}_{step}.mp4"
                 path.parent.mkdir(exist_ok=True)
                 imageio.mimwrite(path, v, fps=20)
@@ -37,6 +39,9 @@ class Logger:
         wandb.log({"step": step, **out})
         with open(self.dir / "metrics.jsonl", "a") as f:
             f.write(json.dumps({"step": step, **{k: v for k, v in out.items() if isinstance(v, float)}}) + "\n")
+        if episodes:
+            with open(self.dir / "episodes.jsonl", "a") as f:
+                f.write(json.dumps({"step": step, **episodes}) + "\n")
 
     def finish(self):
         wandb.finish()
