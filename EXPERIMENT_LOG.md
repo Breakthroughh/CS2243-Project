@@ -96,3 +96,8 @@ Failed arms: branch, code changes, why it failed. -->
     - Need to find critical actions, and then for those find the most important denoising steps. 
 
 - 2026-12-3, 5:10pm `l2-deepsup-xsa-checkpoints`: need the checkpoints. Also the lambda0 experiment to save compute shows an avg of 2.3 loops used so I need to show it is better.
+
+- 2026-12-7, 3:45pm `libero-long-new-schedule`: running tasks on LIBERO long
+    - Training 1) Plain 6-block DiT as baseline
+    - 2) Looped DiT: 4 loops, deep supervision and exclusive attention
+    - 3) Untied/unlooped 12-block DiT
