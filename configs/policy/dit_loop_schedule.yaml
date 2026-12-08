@@ -1,0 +1,9 @@
+defaults:
+  - dit_looped_deepsup_xsa
+  - _self_
+
+_target_: src.policies.dit_loop_schedule.LoopScheduleDiTPolicy
+n_loops: 4        # loop count the source checkpoint was trained with; run at low-noise steps
+shallow_loops: 1  # loops at every other step
+deep_below: 10    # noise steps k < deep_below get n_loops (k = 0 is the cleanest, of n_train_steps);
+                  # 0 = shallow_loops everywhere, n_train_steps = n_loops everywhere

@@ -1,0 +1,5 @@
+loop: src.training.loop_step_error.train   # no training: per-noise-step, per-loop held-out error of `checkpoint`
+checkpoint: ???                            # e.g. /results/runs/exp/<branch>/<run>/step_50000.pt
+batch_size: 64
+num_workers: 4
+draws: 8                                   # noise draws (random step k + noise) per held-out example

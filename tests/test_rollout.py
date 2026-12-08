@@ -1,5 +1,7 @@
 """Dims: B batch, O obs horizon, V views (agentview, wrist), H height, W width, C rgb, S state (8),
 X sim state, F video frames."""
+import time
+
 import numpy as np
 import torch
 
@@ -53,3 +55,29 @@ def test_evaluate_returns_per_episode_scores(cfg, libero_root, fake_tasks):
         assert score_E.mean() == m[f"{split}/libero_spatial/mean_score"]
         per_task = score_E.reshape(len(fake_tasks), n)
         assert (per_task == per_task[:, :1]).all() and len(set(per_task[:, 0])) == 2  # fake tasks score 0 or 1
+
+
+def test_evaluate_reports_time_per_policy_call(cfg, libero_root, fake_tasks):
+    # ms per predict_action call, however many episodes share it; control_hz stays the throughput number
+    calls = []
+
+    class Spy(NoOpPolicy):
+        def predict_action(self, obs):
+            calls.append(len(obs["lang"]))
+            time.sleep(0.02)
+            return super().predict_action(obs)
+
+    cfg.eval.batch_size = 2
+    m = evaluate(Spy(action_horizon=4), cfg, libero_root)
+    assert max(calls) == 2
+    for split in ("train", "test"):
+        assert 20 <= m[f"{split}/policy_inference_ms"] < 35  # a shared call is counted once, not per episode
+        assert "mean_loops" not in "".join(m)  # only policies exposing inference_metrics report compute
+
+
+def test_evaluate_with_no_episodes_or_no_train_split(cfg, libero_root, fake_tasks):
+    cfg.eval.n_train = 0
+    m = evaluate(NoOpPolicy(action_horizon=4), cfg, libero_root)
+    assert m["test/mean_score"] == 0.5 and not any(k.startswith("train/") for k in m)
+    cfg.eval.n_test = 0
+    assert evaluate(NoOpPolicy(action_horizon=4), cfg, libero_root) == {}  # diagnostics-only runs skip rollouts

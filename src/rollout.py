@@ -61,7 +61,7 @@ def obs_from_sim(raw):
 
 
 def _episode(env, policy, init_state_X, instruction, cfg, max_steps, record):
-    """Episode coroutine: yield an observation, receive (action chunk, inference seconds)."""
+    """Episode coroutine: yield an observation, receive (action chunk, inference seconds, share of that call)."""
     env.reset()
     raw = env.set_init_state(init_state_X)
     policy.reset()
@@ -71,14 +71,15 @@ def _episode(env, policy, init_state_X, instruction, cfg, max_steps, record):
 
     # setup bookkeeping, 
     history = deque([obs_from_sim(raw)] * cfg.data.obs_horizon, maxlen=cfg.data.obs_horizon) # 1. autodrop after O; 2. double ended queue for pop/push at both ends
-    rewards, frames_HWC, infer_s, done = [], [], 0.0, False
+    rewards, frames_HWC, infer_s, infer_calls, done = [], [], 0.0, 0.0, False
     
     while not done and len(rewards) < max_steps:
         obs = {k: torch.from_numpy(np.stack([h[k] for h in history]))[None].to(policy.device)  # [1, O, ...]
                for k in ("state", "image")} # history / obs updated after each block of actions
                # NOTE: any past obs cache management / context management could be done here re: 2420 project
-        action_PA, elapsed = yield {**obs, "lang": [instruction]}
+        action_PA, elapsed, call_share = yield {**obs, "lang": [instruction]}
         infer_s += elapsed
+        infer_calls += call_share
         
         # step through each block
         for action_A in action_PA:
@@ -90,12 +91,13 @@ def _episode(env, policy, init_state_X, instruction, cfg, max_steps, record):
             if done or len(rewards) == max_steps:
                 break
 
-    return dict(score=max(rewards), reward=sum(rewards), steps=len(rewards), infer_s=infer_s,
+    return dict(score=max(rewards), reward=sum(rewards), steps=len(rewards), infer_s=infer_s, infer_calls=infer_calls,
                 video_FHWC=np.stack(frames_HWC) if record else None)
 
 
 def _drive_episodes(episodes, policy, cfg):
-    """Batch active episodes; split elapsed inference time so aggregate control_hz measures throughput."""
+    """Batch active episodes; split each call's time and count across them, so sums over episodes give
+    throughput (control_hz) and time per predict_action call (policy_inference_ms)."""
     active = [(i, generator, next(generator)) for i, generator in enumerate(episodes)]
     results = [None] * len(episodes)
     while active:
@@ -108,7 +110,7 @@ def _drive_episodes(episodes, policy, cfg):
         remaining = []
         for (index, generator, _), action_PA in zip(active, actions_BPA):
             try:
-                remaining.append((index, generator, generator.send((action_PA, elapsed))))
+                remaining.append((index, generator, generator.send((action_PA, elapsed, 1 / len(active)))))
             except StopIteration as done:
                 results[index] = done.value
         active = remaining
@@ -129,7 +131,8 @@ def _task_episodes(task, envs, states_X, policy, cfg, max_steps, record, batch_s
 
 
 def evaluate(policy, cfg, root):
-    """-> {split}/{suite}/{mean_score,episode_scores,video}, {split}/{mean_score,mean_reward,control_hz}.
+    """-> {split}/{suite}/{mean_score,episode_scores,video}, {split}/{mean_score,mean_reward,control_hz,
+    policy_inference_ms}, plus {split}/<k> from policy.inference_metrics() if the policy has it.
     episode_scores [E] is ordered task then init state. Gated by cfg.eval.suites."""
     was_training = policy.training
     batch_size = cfg.eval.get("batch_size", 1)
@@ -139,6 +142,8 @@ def evaluate(policy, cfg, root):
         raise ValueError("This policy does not support batched rollout resets; use eval.batch_size=1")
     policy.eval()
     results = {}  # (split, suite) -> [episode]
+    compute_metrics = getattr(policy, "inference_metrics", None)  # executed loops since the last reset
+    compute = {"train": [], "test": []}
     try:
         for suite in (s for s, on in cfg.eval.suites.items() if on):
             for task in libero_tasks(suite):
@@ -150,8 +155,12 @@ def evaluate(policy, cfg, root):
                         envs.append(task["make_env"]())
                     for split, states_X in init_states.items():
                         eps = results.setdefault((split, suite), [])
+                        if compute_metrics is not None:
+                            compute_metrics(reset=True)
                         eps.extend(_task_episodes(task, envs, states_X, policy, cfg, cfg.eval.max_steps[suite],
                                                   record=cfg.eval.video and not eps, batch_size=batch_size))
+                        if compute_metrics is not None:
+                            compute[split].append(compute_metrics(reset=True))
                 finally:
                     for env in envs:
                         env.close()
@@ -172,4 +181,11 @@ def evaluate(policy, cfg, root):
             metrics[f"{split}/mean_score"] = float(np.mean([e["score"] for e in split_eps]))
             metrics[f"{split}/mean_reward"] = float(np.mean([e["reward"] for e in split_eps]))
             metrics[f"{split}/control_hz"] = sum(e["steps"] for e in split_eps) / sum(e["infer_s"] for e in split_eps)
+            metrics[f"{split}/policy_inference_ms"] = (1000 * sum(e["infer_s"] for e in split_eps)
+                                                       / sum(e["infer_calls"] for e in split_eps))
+        records = [r for r in compute[split] if r]
+        total = sum(r["denoise_examples"] for r in records)
+        for key in (records[0] if records else {}):  # per-task means, weighted by denoiser examples
+            metrics[f"{split}/{key}"] = total if key == "denoise_examples" else sum(
+                r[key] * r["denoise_examples"] for r in records) / total
     return metrics

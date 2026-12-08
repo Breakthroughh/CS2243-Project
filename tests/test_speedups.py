@@ -186,7 +186,7 @@ def test_batched_rollouts_match_serial_and_close_environments(cfg, libero_root, 
     assert len(envs) == 3  # Reuse a bounded pool, rather than rebuilding a simulator per episode.
     assert all(env.closed for env in envs)
     for key in serial:
-        if not key.endswith("control_hz"):
+        if not key.endswith(("control_hz", "policy_inference_ms")):  # wall-clock metrics
             np.testing.assert_array_equal(serial[key], batched[key])
     assert batched["test/control_hz"] > 0
 
