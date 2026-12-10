@@ -1,0 +1,8 @@
+loop: src.training.clone_fork.train   # no training: cloning experiment + sample covariance spectrum of `checkpoint`
+checkpoint: ???                       # e.g. /results/runs/exp/<branch>/<run>/step_50000.pt
+batch_size: 64
+num_workers: 4
+n_obs: 1024                           # held-out observations (evenly spaced) for the cloning experiment
+fork_every: 4                         # fork steps f = 0, fork_every, ..., K
+n_cov_obs: 64                         # observations for the sample covariance spectrum
+cov_samples: 128                      # action chunks sampled per such observation

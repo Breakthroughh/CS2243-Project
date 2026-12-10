@@ -3,3 +3,4 @@ checkpoint: ???                            # e.g. /results/runs/exp/<branch>/<ru
 batch_size: 64
 num_workers: 4
 draws: 8                                   # noise draws (random step k + noise) per held-out example
+split: test                                # test = held-out demos; train = training demos (memorisation check)

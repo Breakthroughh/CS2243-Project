@@ -64,3 +64,17 @@ def test_writes_error_per_noise_step_and_loop_without_training(cfg, tmp_path):
         assert float(r["mse_loop_1"]) == pytest.approx(1.0, abs=0.15)  # mean of noise^2
         assert float(r["mse_loop_2"]) == pytest.approx(0.0, abs=1e-8)
         assert 0 < float(r["gain_se"]) < 0.1  # standard error of the per-example loop-1 minus loop-R error
+
+
+def test_split_selects_training_examples(cfg, tmp_path):
+    example = dict(state=torch.zeros(2, 8), image=torch.zeros(2, 2, 8, 8, 3, dtype=torch.uint8), lang="pick",
+                   action=torch.zeros(4, 7))
+    path = tmp_path / "source.pt"
+    checkpoint.save(path, policy=Stub().state_dict(), epoch=1, step=77)
+    cfg.train = {"loop": "src.training.loop_step_error.train", "checkpoint": str(path), "batch_size": 16,
+                 "num_workers": 0, "draws": 2, "split": "train"}
+    Path(cfg.run_dir).mkdir(parents=True)
+    train(cfg, Stub(), [example] * 30, [example] * 40, Mock(), Mock())
+    rows = list(csv.DictReader((Path(cfg.run_dir) / "step_error.csv").open()))
+    assert sum(int(r["n"]) for r in rows) == 30 * 2
+    assert compose(["train=loop_step_error", "train.checkpoint=/x"]).train.split == "test"

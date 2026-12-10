@@ -104,3 +104,4 @@ Failed arms: branch, code changes, why it failed. -->
 
 
 - 2026-12-8 4:23am `long-step-error`, `long-eval-dit`, `long-eval-l4-1loop`, `long-eval-l4-schedule`, `long-eval-l4-4loop`, `long-eval-untied-12`: running evals on LIBERO long 
+    - Results: The schedule a bit more useful on libero-10. Running 1 loop on a model trained on 4 loops vs running 1 loop on a model trained on 4 loops again seems to give 2-3 percentage point improvements with not much extra inference time cost. 

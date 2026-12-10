@@ -1,4 +1,5 @@
-"""Diagnostic, no training: held-out noise-prediction error of a trained looped checkpoint, per noise step and loop.
+"""Diagnostic, no training: noise-prediction error of a trained looped checkpoint, per noise step and loop, on the
+held-out demos (train.split=test) or the training demos (train.split=train).
 Dims: B batch, P action horizon, A action (7), R loops, K noise steps, L context tokens, D model width."""
 import csv
 from pathlib import Path
@@ -23,7 +24,8 @@ def train(cfg, policy, train_set, test_set, logger, evaluate):
     n_K = torch.zeros(K, device=a_bar_K.device)
     mse_KR = torch.zeros(K, R, device=a_bar_K.device)   # sum over examples of per-example error
     gain_sq_K = torch.zeros(K, device=a_bar_K.device)   # sum of squared per-example (loop 1 - loop R) error
-    for batch in DataLoader(test_set, cfg.train.batch_size, num_workers=cfg.train.num_workers):
+    data = train_set if cfg.train.get("split", "test") == "train" else test_set
+    for batch in DataLoader(data, cfg.train.batch_size, num_workers=cfg.train.num_workers):
         batch = to_device(batch, a_bar_K.device)
         action_BPA, ctx_BLD = batch["action"], policy.encode(batch)
         for _ in range(cfg.train.draws):

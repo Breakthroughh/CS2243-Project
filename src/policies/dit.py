@@ -148,19 +148,24 @@ class DiTPolicy(Policy):
         x_BPA = a_B11.sqrt() * action_BPA + (1 - a_B11).sqrt() * noise_BPA
         return {"loss": F.mse_loss(self.denoise(x_BPA, k_B, self.encode(batch)), noise_BPA)}
 
+    def reverse_step(self, x_BPA, ctx_BLD, k, k_prev=None):
+        """One DDPM ancestral step from noise step k to k_prev (None = clean: no noise is added)."""
+        a_bar = self.alpha_bar_K[k]
+        a_bar_prev = self.alpha_bar_K[k_prev] if k_prev is not None else torch.ones_like(a_bar)
+        beta = 1 - a_bar / a_bar_prev
+        eps_BPA = self.denoise(x_BPA, torch.full((x_BPA.shape[0],), k, device=self.device), ctx_BLD)
+        x0_BPA = ((x_BPA - (1 - a_bar).sqrt() * eps_BPA) / a_bar.sqrt()).clamp(-1, 1)
+        x_BPA = (a_bar_prev.sqrt() * beta * x0_BPA + (1 - beta).sqrt() * (1 - a_bar_prev) * x_BPA) / (1 - a_bar)
+        if k_prev is not None:
+            x_BPA = x_BPA + (beta * (1 - a_bar_prev) / (1 - a_bar)).sqrt() * torch.randn_like(x_BPA)
+        return x_BPA
+
     def predict_action(self, obs):
         """DDPM ancestral sampling over n_inference_steps evenly strided steps (diffusers DDPMScheduler)."""
         ctx_BLD = self.encode(obs)
-        B, K = ctx_BLD.shape[0], len(self.alpha_bar_K)
-        x_BPA = torch.randn(B, self.P, 7, device=self.device)
+        K = len(self.alpha_bar_K)
+        x_BPA = torch.randn(ctx_BLD.shape[0], self.P, 7, device=self.device)
         steps = list(range(0, K, K // self.n_inference_steps))[::-1]
-        for i, k in enumerate(steps):
-            a_bar = self.alpha_bar_K[k]
-            a_bar_prev = self.alpha_bar_K[steps[i + 1]] if i + 1 < len(steps) else torch.ones_like(a_bar)
-            beta = 1 - a_bar / a_bar_prev
-            eps_BPA = self.denoise(x_BPA, torch.full((B,), k, device=self.device), ctx_BLD)
-            x0_BPA = ((x_BPA - (1 - a_bar).sqrt() * eps_BPA) / a_bar.sqrt()).clamp(-1, 1)
-            x_BPA = (a_bar_prev.sqrt() * beta * x0_BPA + (1 - beta).sqrt() * (1 - a_bar_prev) * x_BPA) / (1 - a_bar)
-            if i + 1 < len(steps):
-                x_BPA = x_BPA + (beta * (1 - a_bar_prev) / (1 - a_bar)).sqrt() * torch.randn_like(x_BPA)
+        for k, k_prev in zip(steps, steps[1:] + [None]):
+            x_BPA = self.reverse_step(x_BPA, ctx_BLD, k, k_prev)
         return x_BPA.clamp(-1, 1)
